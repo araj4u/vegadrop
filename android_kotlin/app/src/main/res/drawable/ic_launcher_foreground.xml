@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer frosted glass orb ring -->
+    <path
+        android:fillColor="#18FFFFFF"
+        android:pathData="M54,23 A31,31 0 1,1 53.99,23 Z"
+        android:strokeWidth="2.4">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="80"
+                android:endY="80"
+                android:startX="28"
+                android:startY="28"
+                android:type="linear">
+                <item android:color="#FF64D2FF" android:offset="0.0" />
+                <item android:color="#FF0A84FF" android:offset="0.55" />
+                <item android:color="#FF30D158" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper Wi-Fi / AirDrop wave arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,45 C42,39 48,36.5 54,36.5 C60,36.5 66,39 71,45"
+        android:strokeColor="#FF64D2FF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.0" />
+
+    <!-- Inner Wi-Fi / AirDrop wave arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,50 C46.3,46.2 50.1,44.5 54,44.5 C57.9,44.5 61.7,46.2 65,50"
+        android:strokeColor="#CCFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
+
+    <!-- Crisp central upward transfer arrow -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,49.5 L64.5,60.5 C65.4,61.4 65.4,62.9 64.5,63.8 C63.6,64.7 62.1,64.7 61.2,63.8 L56.4,58.8 L56.4,73.5 C56.4,74.8 55.3,75.9 54,75.9 C52.7,75.9 51.6,74.8 51.6,73.5 L51.6,58.8 L46.8,63.8 C45.9,64.7 44.4,64.7 43.5,63.8 C42.6,62.9 42.6,61.4 43.5,60.5 Z" />
+
+    <!-- Dual-speed accent dot -->
+    <path
+        android:fillColor="#FF30D158"
+        android:pathData="M54,79.5 A2.6,2.6 0 1,1 53.99,79.5 Z" />
+</vector>
