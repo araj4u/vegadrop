@@ -2,7 +2,7 @@
 
 [![Latest Release](https://img.shields.io/github/v/release/araj4u/vegadrop?label=Release&color=blue)](https://github.com/araj4u/vegadrop/releases/tag/v1.0.0)
 [![Platforms](https://img.shields.io/badge/Platforms-Android%2010%2B%20%7C%20Windows%2010%2F11%20x64-brightgreen)](https://github.com/araj4u/vegadrop/releases)
-[![License](https://img.shields.io/badge/License-All%20Rights%20Reserved-lightgrey)](https://github.com/araj4u/vegadrop)
+[![License](https://img.shields.io/badge/License-GPLv3-blue)](https://github.com/araj4u/vegadrop/blob/main/LICENSE)
 
 **VegaDrop** is a high-speed, zero-cloud, peer-to-peer file and folder transfer application for **Android** and **Windows**. It combines **Wi-Fi (LAN / Hotspot)**, **USB (ADB & USB Tethering)**, and **Fusion Mode (simultaneous USB + Wi-Fi chunk splitting)** over an end-to-end encrypted **mutual TLS 1.3** channel.
 
@@ -102,5 +102,13 @@ The compiled output is generated in `windows_flutter/build/windows/x64/runner/Re
 ---
 
 ## Architecture Docs
+
+See [DESIGN.md](DESIGN.md) for the mTLS 1.3 and transport architecture.
+
+---
+
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, build commands, and PR guidelines. Licensed under [GNU GPLv3](LICENSE).
 
 Additional technical notes and protocol design documents are available in [docs/](docs/).
