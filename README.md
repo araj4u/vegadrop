@@ -6,6 +6,8 @@
 
 **VegaDrop** is a high-speed, zero-cloud, peer-to-peer file and folder transfer application for **Android** and **Windows**. It combines **Wi-Fi (LAN / Hotspot)**, **USB (ADB & USB Tethering)**, and **Fusion Mode (simultaneous USB + Wi-Fi chunk splitting)** over an end-to-end encrypted **mutual TLS 1.3** channel.
 
+> **⚠️ Beta Status:** VegaDrop is currently in **Beta (`v1.0.0-beta`)** and under active testing — you may encounter bugs. Please report any issues on [GitHub Issues](https://github.com/araj4u/vegadrop/issues/new?labels=bug&title=Bug+Report).
+
 ---
 
 ## Demo Video
