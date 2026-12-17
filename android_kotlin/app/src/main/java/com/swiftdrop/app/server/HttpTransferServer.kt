@@ -425,7 +425,7 @@ class HttpTransferServer(
                 ch.setOption(StandardSocketOptions.TCP_NODELAY, true)
                 ch.setOption(StandardSocketOptions.SO_RCVBUF, SOCKET_BUFFER_SIZE)
                 ch.setOption(StandardSocketOptions.SO_SNDBUF, SOCKET_BUFFER_SIZE)
-                ch.socket().soTimeout = 300_000
+                ch.socket().soTimeout = 60_000
             }
             val tls = try {
                 val identity = idMgr.getOrCreateIdentity()
@@ -737,7 +737,7 @@ class HttpTransferServer(
             runCatching {
                 ch.setOption(StandardSocketOptions.TCP_NODELAY, true)
                 ch.setOption(StandardSocketOptions.SO_RCVBUF, SOCKET_BUFFER_SIZE)
-                ch.socket().soTimeout = 300_000
+                ch.socket().soTimeout = 60_000
             }
 
             val req = readHttpRequest(ch) ?: return
@@ -1191,6 +1191,7 @@ class HttpTransferServer(
                         while (directBuf.hasRemaining() && !incomingCancelled) {
                             val read = source.readInto(directBuf)
                             if (read == -1) break
+                            if (read > 0) emitStripedProgress(read.toLong())
                         }
                         directBuf.flip()
                         val filled = directBuf.remaining()
@@ -1202,7 +1203,6 @@ class HttpTransferServer(
                         pos += filled
                         partRead += filled
                         if (remaining > 0) remaining -= filled
-                        emitStripedProgress(filled.toLong())
                     }
                 } finally {
                     writeQueue.put(poison)

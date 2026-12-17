@@ -531,6 +531,7 @@ struct SchannelConn {
   std::vector<char> decIn;
   size_t decPos = 0;
   std::vector<char> recOut;
+  std::vector<char> sendIoBuf;
 
   ~SchannelConn() {
     if (hasCtx) DeleteSecurityContext(&hCtx);
@@ -614,7 +615,10 @@ struct SchannelConn {
     if (decPos < decIn.size()) return true;
     decIn.clear();
     decPos = 0;
-    if (encIn.size() < 262144) encIn.resize(262144);
+    if (encIn.size() < static_cast<size_t>(kTlsChunkBuf)) encIn.resize(kTlsChunkBuf);
+    if (decIn.capacity() < static_cast<size_t>(kTlsChunkBuf) + 65536) {
+      decIn.reserve(static_cast<size_t>(kTlsChunkBuf) + 65536);
+    }
 
     while (true) {
       int parseOff = 0;
@@ -930,7 +934,7 @@ bool HandshakeSchannelClient(SchannelConn& conn, const char* host, int port) {
     setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
     setsockopt(sock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&kTlsSocketBufSize), sizeof(kTlsSocketBufSize));
     setsockopt(sock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&kTlsSocketBufSize), sizeof(kTlsSocketBufSize));
-    DWORD timeoutMs = 30000;
+    DWORD timeoutMs = 10000;
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
     setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
     if (connect(sock, p->ai_addr, static_cast<int>(p->ai_addrlen)) == 0) break;
@@ -1546,10 +1550,32 @@ void HandleTlsServerClient(TlsServerState* srv, SOCKET clientSock, std::string r
       }
 
       std::vector<char> ioBuf(kTlsChunkBuf);
+      constexpr size_t kWriteCoalesceBytes = 2 * 1024 * 1024;
+      std::vector<char> writeBuf;
+      writeBuf.reserve(kWriteCoalesceBytes);
       int64_t remaining = contentLen;
       int64_t writePos = chunkOffset;
       int64_t partRead = 0;
       bool ioError = false;
+
+      auto flushWriteBuf = [&]() -> bool {
+        if (writeBuf.empty()) return true;
+        std::lock_guard<std::mutex> wl(session->writeMutex);
+        LARGE_INTEGER li{};
+        li.QuadPart = writePos;
+        if (!SetFilePointerEx(session->hFile, li, nullptr, FILE_BEGIN)) {
+          return false;
+        }
+        DWORD written = 0;
+        const DWORD wantWrite = static_cast<DWORD>(writeBuf.size());
+        if (!WriteFile(session->hFile, writeBuf.data(), wantWrite, &written, nullptr) ||
+            written != wantWrite) {
+          return false;
+        }
+        writePos += static_cast<int64_t>(wantWrite);
+        writeBuf.clear();
+        return true;
+      };
 
       {
         std::lock_guard<std::mutex> lock(srv->sessionMutex);
@@ -1566,22 +1592,7 @@ void HandleTlsServerClient(TlsServerState* srv, SOCKET clientSock, std::string r
           ioError = true;
           break;
         }
-        {
-          std::lock_guard<std::mutex> wl(session->writeMutex);
-          LARGE_INTEGER li{};
-          li.QuadPart = writePos;
-          if (!SetFilePointerEx(session->hFile, li, nullptr, FILE_BEGIN)) {
-            ioError = true;
-            break;
-          }
-          DWORD written = 0;
-          if (!WriteFile(session->hFile, ioBuf.data(), static_cast<DWORD>(n), &written, nullptr) ||
-              written != static_cast<DWORD>(n)) {
-            ioError = true;
-            break;
-          }
-        }
-        writePos += n;
+        writeBuf.insert(writeBuf.end(), ioBuf.data(), ioBuf.data() + n);
         partRead += n;
         remaining -= n;
         int64_t curTotal = session->bytesReceived.fetch_add(n) + n;
@@ -1595,6 +1606,15 @@ void HandleTlsServerClient(TlsServerState* srv, SOCKET clientSock, std::string r
           srv->activeHasWifi = session->hasWifi;
           srv->activeHasUsb = session->hasUsb;
         }
+        if (writeBuf.size() >= kWriteCoalesceBytes || remaining == 0) {
+          if (!flushWriteBuf()) {
+            ioError = true;
+            break;
+          }
+        }
+      }
+      if (!ioError && !writeBuf.empty() && !srv->incomingCancelled.load()) {
+        if (!flushWriteBuf()) ioError = true;
       }
       {
         std::lock_guard<std::mutex> lock(srv->sessionMutex);
@@ -2051,7 +2071,10 @@ extern "C" __declspec(dllexport) int __cdecl swiftdrop_tls_client_send_range(
     return -4;
   }
 
-  std::vector<char> buf(kTlsChunkBuf);
+  if (conn->sendIoBuf.size() < static_cast<size_t>(kTlsChunkBuf)) {
+    conn->sendIoBuf.resize(kTlsChunkBuf);
+  }
+  auto& buf = conn->sendIoBuf;
   int64_t rem = length;
   int rc = 0;
   while (rem > 0) {

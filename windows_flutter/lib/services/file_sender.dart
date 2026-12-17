@@ -82,12 +82,19 @@ class _LinkStats {
   }
 
   int chooseChunkSize({required bool isUsb, required int remainingBytes, required int fileSize}) {
-    if (remainingBytes <= 8 * 1024 * 1024) {
-      return isUsb ? 2 * 1024 * 1024 : 1024 * 1024;
+    if (remainingBytes <= 24 * 1024 * 1024) {
+      final tail = (remainingBytes ~/ 8).clamp(512 * 1024, isUsb ? 2 * 1024 * 1024 : 1024 * 1024);
+      return tail;
+    }
+    if (ewmaMbps > 0.5) {
+      final target = (ewmaMbps * 0.20 * 1024 * 1024).round();
+      return isUsb
+          ? target.clamp(1024 * 1024, 8 * 1024 * 1024)
+          : target.clamp(512 * 1024, 4 * 1024 * 1024);
     }
     return isUsb
-        ? (fileSize ~/ 4).clamp(4 * 1024 * 1024, 16 * 1024 * 1024)
-        : (fileSize ~/ 8).clamp(2 * 1024 * 1024, 4 * 1024 * 1024);
+        ? (fileSize ~/ 4).clamp(2 * 1024 * 1024, 8 * 1024 * 1024)
+        : (fileSize ~/ 8).clamp(1024 * 1024, 4 * 1024 * 1024);
   }
 }
 
@@ -793,16 +800,26 @@ class FileSender {
             }));
           } else if (allSameLink) {
             final chunkSize = (fileSize ~/ (workers.length * 2))
-                .clamp(2 * 1024 * 1024, 4 * 1024 * 1024);
+                .clamp(1024 * 1024, 2 * 1024 * 1024);
             var nextOffset = 0;
+            final sameRetryQueue = <(int, int)>[];
 
             Future<void> sameLinkWorker(int slot, PeerDevice w) async {
               final tlsHandles = batchTlsHandles?.putIfAbsent(slot, () => {});
+              var consecutiveErrs = 0;
               while (!_cancelled) {
-                final start = nextOffset;
-                if (start >= fileSize) break;
-                final len = (start + chunkSize > fileSize) ? (fileSize - start) : chunkSize;
-                nextOffset += len;
+                int start;
+                int len;
+                if (sameRetryQueue.isNotEmpty) {
+                  final item = sameRetryQueue.removeAt(0);
+                  start = item.$1;
+                  len = item.$2;
+                } else {
+                  start = nextOffset;
+                  if (start >= fileSize) break;
+                  len = (start + chunkSize > fileSize) ? (fileSize - start) : chunkSize;
+                  nextOffset += len;
+                }
                 if (useTls) {
                   final key = '${w.host}:${w.effectivePort(true)}';
                   var handle = tlsHandles![key] ?? 0;
@@ -811,21 +828,31 @@ class FileSender {
                     tlsHandles[key] = handle;
                   }
                   final chanAddr = (w.transport == TransportType.usbAdb ? usbSentPtr : wifiSentPtr).address;
-                  await _runTlsRangeIsolate(
-                    dllPath: _dllPath,
-                    handle: handle,
-                    peer: w,
-                    filePath: file.path,
-                    fileName: fileName,
-                    totalFileSize: fileSize,
-                    transferId: transferId,
-                    start: start,
-                    length: len,
-                    bytesSentAddr: chanAddr,
-                    cancelAddr: cancelPtr.address,
-                    pauseAddr: pausePtr.address,
-                    keepAlive: true,
-                  );
+                  try {
+                    await _runTlsRangeIsolate(
+                      dllPath: _dllPath,
+                      handle: handle,
+                      peer: w,
+                      filePath: file.path,
+                      fileName: fileName,
+                      totalFileSize: fileSize,
+                      transferId: transferId,
+                      start: start,
+                      length: len,
+                      bytesSentAddr: chanAddr,
+                      cancelAddr: cancelPtr.address,
+                      pauseAddr: pausePtr.address,
+                      keepAlive: true,
+                    );
+                    consecutiveErrs = 0;
+                  } catch (e) {
+                    if (_cancelled) rethrow;
+                    tlsHandles.remove(key);
+                    tlsBridge?.closeClient(handle);
+                    consecutiveErrs += 1;
+                    if (consecutiveErrs >= 3) rethrow;
+                    sameRetryQueue.add((start, len));
+                  }
                 } else if (useNative) {
                   final chanAddr = (w.transport == TransportType.usbAdb ? usbSentPtr : wifiSentPtr).address;
                   await _runNativeRangeIsolate(

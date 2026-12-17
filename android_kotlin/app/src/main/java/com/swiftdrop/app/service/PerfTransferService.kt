@@ -176,7 +176,7 @@ class PerfTransferService : Service() {
                 if (wifiLock?.isHeld != true) {
                     runCatching {
                         val wm = appCtx.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                             WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                         } else {
                             @Suppress("DEPRECATION")

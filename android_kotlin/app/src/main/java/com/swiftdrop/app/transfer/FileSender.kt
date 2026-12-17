@@ -78,13 +78,21 @@ class FileSender(
         }
 
         fun chooseChunkSize(isUsb: Boolean, remainingBytes: Long, fileSize: Long): Long {
-            if (remainingBytes <= 8L * 1024L * 1024L) {
-                return if (isUsb) 2L * 1024L * 1024L else 1024L * 1024L
+            if (remainingBytes <= 24L * 1024L * 1024L) {
+                return (remainingBytes / 8L).coerceIn(512L * 1024L, if (isUsb) 2L * 1024L * 1024L else 1024L * 1024L)
+            }
+            if (ewmaMbps > 0.5) {
+                val target = (ewmaMbps * 0.20 * 1024.0 * 1024.0).toLong()
+                return if (isUsb) {
+                    target.coerceIn(1024L * 1024L, 8L * 1024L * 1024L)
+                } else {
+                    target.coerceIn(512L * 1024L, 4L * 1024L * 1024L)
+                }
             }
             return if (isUsb) {
-                minOf(16L * 1024L * 1024L, maxOf(4L * 1024L * 1024L, fileSize / 4L))
+                minOf(8L * 1024L * 1024L, maxOf(2L * 1024L * 1024L, fileSize / 4L))
             } else {
-                minOf(4L * 1024L * 1024L, maxOf(2L * 1024L * 1024L, fileSize / 8L))
+                minOf(4L * 1024L * 1024L, maxOf(1024L * 1024L, fileSize / 8L))
             }
         }
     }
@@ -376,7 +384,7 @@ class FileSender(
             channel.setOption(StandardSocketOptions.TCP_NODELAY, true)
             channel.setOption(StandardSocketOptions.SO_SNDBUF, SOCKET_BUFFER_SIZE)
             channel.setOption(StandardSocketOptions.SO_RCVBUF, SOCKET_BUFFER_SIZE)
-            channel.socket().soTimeout = 30_000
+            channel.socket().soTimeout = 10_000
             channel.socket().connect(InetSocketAddress(peer.host, port), 5000)
             return TlsChannel.handshake(channel, myId, isServer = false, expectedPeerFp = trusted.certSha256)
         } catch (se: SecurityException) {
@@ -644,31 +652,67 @@ class FileSender(
                         }
                         jobs.forEach { it.await() }
                     } else if (allSameLink) {
-                        val chunkSize = minOf(4L * 1024L * 1024L, maxOf(2L * 1024L * 1024L, fileSize / (workers.size * 2L)))
+                        val chunkSize = minOf(2L * 1024L * 1024L, maxOf(1024L * 1024L, fileSize / (workers.size * 2L)))
                         val nextOffset = AtomicLong(0L)
+                        val sameRetryQueue = ConcurrentLinkedQueue<Pair<Long, Long>>()
                         val jobs = workers.mapIndexed { slot, w ->
                             async {
                                 val reusableDirectBuf = ByteBuffer.allocateDirect(FALLBACK_BUF)
                                 val tlsPool = batchTlsPools?.computeIfAbsent(slot) { HashMap() }
-                                while (!cancelled) {
-                                    val offset = nextOffset.getAndAdd(chunkSize)
-                                    if (offset >= fileSize) break
-                                    val len = minOf(chunkSize, fileSize - offset)
-                                    sendRange(
-                                        peer = w,
-                                        uri = uri,
-                                        fileName = fileName,
-                                        totalFileSize = fileSize,
-                                        transferId = transferId,
-                                        offset = offset,
-                                        length = len,
-                                        sentTotal = sentTotal,
-                                        lastEmitMs = lastEmitMs,
-                                        startNs = startNs,
-                                        reusableDirectBuf = reusableDirectBuf,
-                                        useTls = useTls,
-                                        tlsPool = tlsPool
-                                    )
+                                val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+                                val fis = pfd?.let { FileInputStream(it.fileDescriptor) }
+                                val reusableFc = fis?.channel
+                                var consecutiveErrs = 0
+                                try {
+                                    while (!cancelled) {
+                                        val retryItem = sameRetryQueue.poll()
+                                        val offset: Long
+                                        val len: Long
+                                        if (retryItem != null) {
+                                            offset = retryItem.first
+                                            len = retryItem.second
+                                        } else {
+                                            offset = nextOffset.getAndAdd(chunkSize)
+                                            if (offset >= fileSize) break
+                                            len = minOf(chunkSize, fileSize - offset)
+                                        }
+                                        try {
+                                            val t0 = System.nanoTime()
+                                            sendRange(
+                                                peer = w,
+                                                uri = uri,
+                                                fileName = fileName,
+                                                totalFileSize = fileSize,
+                                                transferId = transferId,
+                                                offset = offset,
+                                                length = len,
+                                                sentTotal = sentTotal,
+                                                lastEmitMs = lastEmitMs,
+                                                startNs = startNs,
+                                                reusableDirectBuf = reusableDirectBuf,
+                                                useTls = useTls,
+                                                tlsPool = tlsPool,
+                                                reusableFileChannel = reusableFc
+                                            )
+                                            val tookMs = (System.nanoTime() - t0) / 1_000_000L
+                                            if (tookMs > 400L) {
+                                                Log.w("SwiftDrop", "slow wifi-chunk slot=$slot off=$offset len=$len took=${tookMs}ms")
+                                            }
+                                            consecutiveErrs = 0
+                                        } catch (e: Exception) {
+                                            if (cancelled) throw e
+                                            tlsPool?.remove("${w.host}:${w.effectivePort(true)}")?.let {
+                                                activeChannels.remove(it.channel)
+                                                runCatching { it.close() }
+                                            }
+                                            consecutiveErrs++
+                                            if (consecutiveErrs >= 3) throw e
+                                            sameRetryQueue.add(offset to len)
+                                        }
+                                    }
+                                } finally {
+                                    runCatching { fis?.close() }
+                                    runCatching { pfd?.close() }
                                 }
                             }
                         }
@@ -684,6 +728,10 @@ class FileSender(
                             var linkPeer = initialPeer
                             val reusableDirectBuf = ByteBuffer.allocateDirect(FALLBACK_BUF)
                             val tlsPool = batchTlsPools?.computeIfAbsent(slot) { HashMap() }
+                            val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+                            val fis = pfd?.let { FileInputStream(it.fileDescriptor) }
+                            val reusableFc = fis?.channel
+                            try {
                             while (!cancelled) {
                                 val currentKey = "${linkPeer.host}:${linkPeer.port}"
                                 val curStats = linkStatsMap.computeIfAbsent(currentKey) { LinkStats() }
@@ -730,7 +778,8 @@ class FileSender(
                                         startNs = startNs,
                                         reusableDirectBuf = reusableDirectBuf,
                                         useTls = useTls,
-                                        tlsPool = tlsPool
+                                        tlsPool = tlsPool,
+                                        reusableFileChannel = reusableFc
                                     )
                                     val elapsedNs = System.nanoTime() - t0
                                     activeStats.recordSuccess(len, elapsedNs)
@@ -753,6 +802,10 @@ class FileSender(
                                     }
                                     retryQueue.add(offset to len)
                                 }
+                            }
+                            } finally {
+                                runCatching { fis?.close() }
+                                runCatching { pfd?.close() }
                             }
                         }
 
@@ -796,7 +849,8 @@ class FileSender(
         startNs: Long,
         reusableDirectBuf: ByteBuffer? = null,
         useTls: Boolean = false,
-        tlsPool: MutableMap<String, TlsChannel>? = null
+        tlsPool: MutableMap<String, TlsChannel>? = null,
+        reusableFileChannel: java.nio.channels.FileChannel? = null
     ) {
         if (useTls) {
             sendRangeTls(
@@ -811,7 +865,8 @@ class FileSender(
                 lastEmitMs = lastEmitMs,
                 startNs = startNs,
                 reusableDirectBuf = reusableDirectBuf,
-                tlsPool = tlsPool
+                tlsPool = tlsPool,
+                reusableFileChannel = reusableFileChannel
             )
             return
         }
@@ -821,7 +876,7 @@ class FileSender(
         try {
             channel.setOption(StandardSocketOptions.TCP_NODELAY, true)
             channel.setOption(StandardSocketOptions.SO_SNDBUF, SOCKET_BUFFER_SIZE)
-            channel.socket().soTimeout = 30_000
+            channel.socket().soTimeout = 10_000
             channel.connect(InetSocketAddress(peer.host, peer.port))
 
             val ctrlPort = controlPortProvider()
@@ -962,7 +1017,8 @@ class FileSender(
         lastEmitMs: AtomicLong,
         startNs: Long,
         reusableDirectBuf: ByteBuffer?,
-        tlsPool: MutableMap<String, TlsChannel>?
+        tlsPool: MutableMap<String, TlsChannel>?,
+        reusableFileChannel: java.nio.channels.FileChannel? = null
     ) {
         val encodedName = URLEncoder.encode(fileName, StandardCharsets.UTF_8.name()).replace("+", "%20")
         val targetPort = peer.effectivePort(true)
@@ -1014,6 +1070,29 @@ class FileSender(
                 }
             }
 
+            if (reusableFileChannel != null) {
+                val directBuf = reusableDirectBuf ?: ByteBuffer.allocateDirect(FALLBACK_BUF)
+                var pos = offset
+                var remaining = length
+                while (!cancelled && remaining > 0) {
+                    while (paused && !cancelled) {
+                        Thread.sleep(50)
+                    }
+                    if (cancelled) break
+                    directBuf.clear()
+                    if (remaining < directBuf.capacity()) {
+                        directBuf.limit(remaining.toInt())
+                    }
+                    val read = reusableFileChannel.read(directBuf, pos)
+                    if (read <= 0) break
+                    directBuf.flip()
+                    val n = directBuf.remaining()
+                    tls.writeEncrypted(directBuf)
+                    emitProgress(n.toLong())
+                    pos += read
+                    remaining -= read
+                }
+            } else {
             val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
             if (pfd != null) {
                 val directBuf = reusableDirectBuf ?: ByteBuffer.allocateDirect(FALLBACK_BUF)
@@ -1075,6 +1154,7 @@ class FileSender(
                         emitProgress(read.toLong())
                     }
                 }
+            }
             }
 
             val resp = tls.readHttpResponse()
