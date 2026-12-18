@@ -10,10 +10,20 @@
 
 ---
 
-## Demo Video
+## Demo Videos
 
-<!-- TODO: Replace with demo video link/embed tomorrow -->
-*Walkthrough demo video coming soon.*
+- [▶ Watch Fusion Mode Demo (Short Clip)](https://github.com/araj4u/vegadrop/releases/download/v1.0.0/fusion-demo-clip.mp4)
+- [▶ Watch Full Fusion Mode Transfer Demo](https://github.com/araj4u/vegadrop/releases/download/v1.0.0/fusion-demo-full.mp4)
+
+## Screenshots
+
+| Android Dashboard | How Fusion Mode Works |
+| :---: | :---: |
+| <img src="docs/screenshots/android-dashboard.jpg" width="260" alt="Android Dashboard" /> | <img src="docs/screenshots/android-fusion-info.jpg" width="260" alt="How Fusion Mode Works" /> |
+
+| Windows Dashboard | Windows Fusion Transfer (`USB + Wi-Fi`) |
+| :---: | :---: |
+| <img src="docs/screenshots/windows-dashboard.png" width="320" alt="Windows Dashboard" /> | <img src="docs/screenshots/windows-fusion-transfer.png" width="320" alt="Windows Fusion Transfer" /> |
 
 ---
 
