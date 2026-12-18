@@ -12,7 +12,9 @@
 
 ## Demo Video
 
-- [▶ Watch Fusion Mode Demo](docs/demo/fusion-demo-clip.mp4)
+[![Watch VegaDrop Fusion Mode Demo on YouTube](https://img.youtube.com/vi/aulM3OsZ6rg/maxresdefault.jpg)](https://youtu.be/aulM3OsZ6rg)
+
+- [▶ Watch on YouTube](https://youtu.be/aulM3OsZ6rg) • [▶ Watch Short Clip on GitHub](docs/demo/fusion-demo-clip.mp4)
 
 ## Screenshots
 
