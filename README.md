@@ -10,10 +10,9 @@
 
 ---
 
-## Demo Videos
+## Demo Video
 
-- [▶ Watch Fusion Mode Demo (Short Clip)](https://github.com/araj4u/vegadrop/releases/download/v1.0.0/fusion-demo-clip.mp4)
-- [▶ Watch Full Fusion Mode Transfer Demo](https://github.com/araj4u/vegadrop/releases/download/v1.0.0/fusion-demo-full.mp4)
+- [▶ Watch Fusion Mode Demo](docs/demo/fusion-demo-clip.mp4)
 
 ## Screenshots
 
@@ -21,9 +20,9 @@
 | :---: | :---: |
 | <img src="docs/screenshots/android-dashboard.jpg" width="260" alt="Android Dashboard" /> | <img src="docs/screenshots/android-fusion-info.jpg" width="260" alt="How Fusion Mode Works" /> |
 
-| Windows Dashboard | Windows Fusion Transfer (`USB + Wi-Fi`) |
+| Windows Dashboard | Fusion Transfer (`USB 2.0 + 5 GHz Hotspot — 120+ MB/s`) |
 | :---: | :---: |
-| <img src="docs/screenshots/windows-dashboard.png" width="320" alt="Windows Dashboard" /> | <img src="docs/screenshots/windows-fusion-transfer.png" width="320" alt="Windows Fusion Transfer" /> |
+| <img src="docs/screenshots/windows-dashboard.png" width="280" alt="Windows Dashboard" /> | <img src="docs/screenshots/fusion-speed-test.png" width="440" alt="Fusion Mode 120+ MB/s Combined Transfer" /> |
 
 ---
 
